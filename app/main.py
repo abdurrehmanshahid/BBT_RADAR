@@ -11,7 +11,7 @@ from app.database import init_db
 from app.routers import admin, api, articles, dashboard
 from app.routers.dashboard import templates
 from app.seed import seed
-from app.services.ingestion_pipeline import ingestion_is_due, run_ingestion
+from app.services.ingestion_pipeline import close_stale_runs, ingestion_is_due, run_ingestion
 from app.services.scheduler import start_scheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db(); seed(); logger.info("BBT Radar started")
+    init_db(); seed(); close_stale_runs(); logger.info("BBT Radar started")
     scheduler = start_scheduler()
     if get_settings().scheduler_enabled and get_settings().run_ingestion_on_startup:
         asyncio.create_task(run_ingestion(due_only=True))

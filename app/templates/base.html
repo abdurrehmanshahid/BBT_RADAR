@@ -17,7 +17,7 @@
   <header class="site-header">
     <a class="brand brand-logo" href="/" aria-label="Big Binary Tech Radar home"><img src="/static/img/bb_logo_dark.png" alt="Big Binary Tech"><span>Radar<small>Signals worth building and teaching.</small></span></a>
     <nav>
-      {% for href,label in [('/','Today'),('/build','Build'),('/learn','Learn'),('/high-priority','Priority'),('/saved','Saved'),('/admin/sources','Sources')] %}
+      {% for href,label in [('/','Today'),('/build','Build'),('/learn','Learn'),('/edu','Edu'),('/tech','Tech'),('/high-priority','Priority'),('/saved','Saved'),('/admin/sources','Sources')] %}
       <a href="{{ href }}" class="{% if request.url.path == href %}active{% endif %}">{{ label }}</a>
       {% endfor %}
     </nav>
@@ -27,7 +27,7 @@
     <section class="discovery-bar">
       <form class="global-search" method="get" action="/search">
         <span class="search-glyph">⌕</span><input name="q" value="{{ request.query_params.get('q','') }}" placeholder="Search every source, topic, or #hashtag"><button>Search all</button>
-        {% if request.url.path in ['/search', '/build', '/learn', '/high-priority', '/saved', '/rejected', '/product-ideas', '/course-ideas'] %}
+        {% if request.url.path in ['/search', '/build', '/learn', '/edu', '/tech', '/blog-ideas', '/high-priority', '/saved', '/rejected', '/product-ideas', '/course-ideas'] %}
         <button class="filter-sort-button" type="button" data-filter-toggle aria-controls="article-filters" aria-expanded="true">☷ Filter &amp; sort</button>
         {% else %}
         <a class="filter-sort-button" href="/search#article-filters">☷ Filter &amp; sort</a>

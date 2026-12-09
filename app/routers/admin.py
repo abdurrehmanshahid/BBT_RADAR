@@ -40,7 +40,7 @@ def _save_source(db: Session, item: Source, name: str, homepage_url: str, feed_u
         item.feed_url = validate_public_url(feed_url, settings.allow_private_source_hosts) if feed_url else None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if scope not in {"build", "learn", "both"}: raise HTTPException(422, "Invalid scope")
+    if scope not in {"build", "learn", "both", "edu", "tech"}: raise HTTPException(422, "Invalid scope")
     item.scope, item.trust_score = scope, max(0, min(10, trust_score))
     item.fetch_article_body, item.enabled = fetch_article_body, enabled
     db.add(item); db.commit()

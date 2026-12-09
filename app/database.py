@@ -23,6 +23,8 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     from app import models  # noqa: F401
+    from app.migrations import migrate
 
     Base.metadata.create_all(bind=engine)
+    migrate(engine)
 

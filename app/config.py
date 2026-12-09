@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     default_crawl_interval_minutes: int = 60
     min_seconds_between_requests_per_domain: float = 5
     max_articles_per_source_per_run: int = 20
+    max_full_body_articles_per_source_per_run: int = 4
     scheduler_enabled: bool = True
     scheduler_interval_minutes: int = 30
     run_ingestion_on_startup: bool = True

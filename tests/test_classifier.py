@@ -48,3 +48,34 @@ def test_learn_signals(title):
 def test_context_is_not_blanket_rejected(title):
     assert classify(title, source_scope="learn", trust=9).rejection_reason not in {"Gadget or mobile-phone shopping content", "Celebrity or entertainment content"}
 
+
+
+EDU = [
+    "Will AI take entry-level jobs? What employers are looking for now",
+    "AI isn't killing entry-level jobs, it's changing what graduates need",
+    "NAVTTC and PSEB launch free AI skills programme for Pakistani freelancers",
+    "Coursera report: AI literacy is now the fastest-growing skill among students",
+]
+TECH = [
+    "OpenAI launches a new ChatGPT agent for enterprise teams",
+    "Nvidia unveils new data center GPUs as AI chip demand grows",
+    "Pakistan rolls out 5G spectrum auction as telecom operators prepare",
+]
+
+
+@pytest.mark.parametrize("title", EDU)
+def test_edu_signals(title):
+    result = classify(title, source_scope="edu", trust=8)
+    assert "edu" in result.signals and result.status == "visible"
+    assert result.edu_score >= 55 and "blog" in result.suggested_action.lower()
+
+
+@pytest.mark.parametrize("title", TECH)
+def test_tech_signals(title):
+    result = classify(title, source_scope="tech", trust=8)
+    assert "tech" in result.signals and result.status == "visible" and result.tech_score >= 55
+
+
+@pytest.mark.parametrize("title", REJECTED)
+def test_noise_gets_no_signals(title):
+    assert classify(title, source_scope="tech", trust=8).signals == []

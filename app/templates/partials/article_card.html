@@ -1,6 +1,6 @@
-<article class="card card-{{ article.audience }}">
+{% set signals = article_signals(article) %}<article class="card card-{{ signals[0] if signals else article.audience }}">
   <div class="card-top"><span class="source-avatar">{{ article.source.name[:1] }}</span><span class="source-name">{{ article.source.name }}</span><span class="score" title="Relevance score">{{ article.relevance_score }}</span></div>
-  <div class="signal-row"><span class="badge {{ article.audience }}">{{ article.audience|upper }}</span><span>{{ article.primary_category.replace('-', ' ')|title if article.primary_category else 'Signal' }}</span>{% if article.relevance_score >= high_priority|default(80) %}<span class="badge priority">PRIORITY</span>{% endif %}</div>
+  <div class="signal-row">{% for signal in signals %}<span class="badge {{ signal }}">{{ signal|upper }}</span>{% else %}<span class="badge none">NONE</span>{% endfor %}<span>{{ article.primary_category.replace('-', ' ')|title if article.primary_category else 'Signal' }}</span>{% if article.relevance_score >= high_priority|default(80) %}<span class="badge priority">PRIORITY</span>{% endif %}</div>
   <h3><a href="/articles/{{ article.id }}">{{ article.title }}</a></h3>
   <p class="card-summary">{{ truncate_words(article.summary, 31) }}</p>
   <div class="article-tags">{% for label,query in article_hashtags(article) %}<a href="/search?q={{ query|urlencode }}">{{ label }}</a>{% endfor %}</div>

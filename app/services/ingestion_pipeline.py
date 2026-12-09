@@ -24,6 +24,16 @@ logger = logging.getLogger(__name__)
 _run_lock = threading.Lock()
 
 
+def close_stale_runs() -> int:
+    """Mark runs left 'running' by a previous process (killed mid-run) as interrupted."""
+    with SessionLocal() as db:
+        stale = db.scalars(select(IngestionRun).where(IngestionRun.status == "running")).all()
+        for run in stale:
+            run.status, run.finished_at = "interrupted", utcnow()
+        db.commit()
+        return len(stale)
+
+
 def ingestion_is_due() -> bool:
     """Return whether at least one enabled source is ready to be crawled."""
     now = utcnow()
@@ -66,8 +76,8 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
     parsed = feedparser.parse(response.content)
     if parsed.bozo and not parsed.entries:
         raise ValueError(f"Invalid feed: {parsed.bozo_exception}")
-    source.etag = response.headers.get("etag")
-    source.last_modified = response.headers.get("last-modified")
+    full_body_budget = settings.max_full_body_articles_per_source_per_run
+    deferred = False
     for entry in parsed.entries[: settings.max_articles_per_source_per_run]:
         title, original = clean_text(entry.get("title", "")), entry.get("link", "")
         if not title or not original:
@@ -87,10 +97,16 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
         if db.scalar(select(Article.id).where(Article.url_hash == digest)):
             counts["duplicates"] += 1
             continue
+        if source.fetch_article_body and full_body_budget <= 0:
+            # Full-body fetch + local summarisation is slow; leave the rest of the
+            # backlog for the next run so other sources are not starved.
+            deferred = True
+            continue
         feed_summary = clean_text(entry.get("summary", ""))
         excerpt, body = feed_summary, ""
         fetched_at = None
         if source.fetch_article_body:
+            full_body_budget -= 1
             try:
                 fetched_canonical, fetched_excerpt, body = await fetch_article(canonical)
                 canonical = normalize_url(fetched_canonical)
@@ -105,18 +121,21 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
         result = classify(title, feed_summary, body, source.scope, source.trust_score, publication)
         if duplicate:
             result.status, result.audience, result.rejection_reason = "rejected", "none", "Duplicate article"
+            result.signals = []
             counts["duplicates"] += 1
+        summary = (await asyncio.to_thread(generate_local_summary, title, body)) or summarize(title, body, feed_summary)
         article = Article(
             source_id=source.id, original_url=original, canonical_url=canonical, url_hash=digest,
             title=title, normalized_title=normalize_title(title), author=entry.get("author"),
             published_at=publication, fetched_at=fetched_at, excerpt=excerpt,
-            summary=generate_local_summary(title, body) or summarize(title, body, feed_summary), content_text=body or None,
+            summary=summary, content_text=body or None,
             content_hash=body_digest, audience=result.audience, primary_category=result.primary_category,
             secondary_categories_json=json.dumps(result.secondary_categories),
             matched_positive_terms_json=json.dumps(result.positive_terms),
             matched_negative_terms_json=json.dumps(result.negative_terms),
             relevance_score=result.relevance_score, build_score=result.build_score,
-            learn_score=result.learn_score, source_trust_score=source.trust_score,
+            learn_score=result.learn_score, edu_score=result.edu_score, tech_score=result.tech_score,
+            signals_json=json.dumps(result.signals), source_trust_score=source.trust_score,
             freshness_score=result.freshness_score, actionability_score=result.actionability_score,
             rejection_reason=result.rejection_reason, status=result.status,
             why_bbt_cares=result.why_bbt_cares, suggested_action=result.suggested_action,
@@ -124,6 +143,10 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
         db.add(article)
         counts["created"] += 1
         counts["visible" if result.status == "visible" else "rejected"] += 1
+    # Only remember the feed's cache validators once the whole feed was handled;
+    # otherwise a 304 next run would hide the deferred backlog.
+    source.etag = None if deferred else response.headers.get("etag")
+    source.last_modified = None if deferred else response.headers.get("last-modified")
     source.last_crawled_at = source.last_success_at = utcnow()
     source.failure_count, source.last_error = 0, None
     return counts
@@ -141,7 +164,13 @@ async def run_ingestion(source_id: int | None = None, due_only: bool = False) ->
             query = select(Source).where(Source.enabled.is_(True))
             if source_id:
                 query = query.where(Source.id == source_id)
-            for source in db.scalars(query).all():
+            # Cheap feed-only sources first, never-crawled before stale, so slow
+            # full-body sources cannot hold up everything else.
+            sources = sorted(
+                db.scalars(query).all(),
+                key=lambda s: (bool(s.fetch_article_body), s.last_crawled_at is not None, s.id),
+            )
+            for source in sources:
                 if due_only and source.last_crawled_at:
                     last_crawl = source.last_crawled_at
                     if last_crawl.tzinfo is None:

@@ -40,6 +40,22 @@ def article_hashtags(article: Article) -> list[tuple[str, str]]:
 templates.env.globals["article_hashtags"] = article_hashtags
 
 
+def article_signals(article: Article) -> list[str]:
+    import json
+
+    signals = json.loads(article.signals_json or "[]")
+    if not signals and article.audience in {"build", "learn", "both"}:
+        signals = ["build", "learn"] if article.audience == "both" else [article.audience]
+    return signals
+
+
+templates.env.globals["article_signals"] = article_signals
+
+
+def _has_signal(signal: str):
+    return Article.signals_json.like(f'%"{signal}"%')
+
+
 def _setting(db: Session, key: str) -> str | None:
     item = db.scalar(select(UserSetting).where(UserSetting.key == key))
     return item.value if item else None
@@ -58,10 +74,12 @@ def _visible_query():
     return select(Article).options(selectinload(Article.source)).where(Article.is_hidden.is_(False))
 
 
-def article_list(request: Request, db: Session, audience: str | None = None, status: str = "visible", saved: bool = False, feedback_type: str | None = None, minimum_score: int | None = None):
+def article_list(request: Request, db: Session, audience: str | None = None, status: str = "visible", saved: bool = False, feedback_type: str | None = None, minimum_score: int | None = None, signal: str | None = None):
     query = _visible_query().where(Article.status == status)
     if audience:
         query = query.where(Article.audience.in_([audience, "both"] if audience != "both" else ["both"]))
+    if signal:
+        query = query.where(_has_signal(signal))
     if saved:
         query = query.where(Article.is_saved.is_(True))
     if feedback_type:
@@ -107,19 +125,23 @@ def morning_brief(request: Request, db: Session = Depends(get_db)):
     last_visit = datetime.fromisoformat(last_raw) if last_raw else None
     base = _visible_query().where(Article.status == "visible")
     new_query = base.where(Article.discovered_at > last_visit) if last_visit else base
-    new_items = db.scalars(new_query.order_by(Article.relevance_score.desc()).limit(60)).all()
+    new_items = db.scalars(new_query.order_by(Article.relevance_score.desc()).limit(120)).all()
     all_items = db.scalars(base.order_by(Article.relevance_score.desc()).limit(60)).all()
     critical = new_items[:8]
     critical_ids = {a.id for a in critical}
     build = [a for a in new_items if a.id not in critical_ids and a.audience in {"build", "both"}][:20]
     used_ids = critical_ids | {a.id for a in build}
     learn = [a for a in new_items if a.id not in used_ids and a.audience in {"learn", "both"}][:20]
+    used_ids |= {a.id for a in learn}
+    edu = [a for a in new_items if a.id not in used_ids and "edu" in article_signals(a)][:20]
+    used_ids |= {a.id for a in edu}
+    tech = [a for a in new_items if a.id not in used_ids and "tech" in article_signals(a)][:20]
     watch = db.scalars(_visible_query().where(Article.status == "archive").order_by(Article.relevance_score.desc()).limit(8)).all()
     evergreen_cutoff = utcnow() - timedelta(days=2)
     evergreen = [] if new_items else [a for a in all_items if a.is_saved or _is_older_than(a, evergreen_cutoff)][:5]
     saved = db.scalars(base.where(Article.is_saved.is_(True)).order_by(Article.updated_at.desc()).limit(3)).all()
     errors = db.scalar(select(func.count()).select_from(Source).where(Source.last_error.is_not(None))) or 0
-    return templates.TemplateResponse(request, "morning.html", {"last_visit": last_visit, "today_label": utcnow().strftime("%A · %d %B"), "new_count": len(new_items), "critical": critical, "build": build, "learn": learn, "watch": watch, "evergreen": evergreen, "saved": saved, "source_errors": errors, "high_priority": get_settings().high_priority_score})
+    return templates.TemplateResponse(request, "morning.html", {"last_visit": last_visit, "today_label": utcnow().strftime("%A · %d %B"), "new_count": len(new_items), "critical": critical, "build": build, "learn": learn, "edu": edu, "tech": tech, "watch": watch, "evergreen": evergreen, "saved": saved, "source_errors": errors, "high_priority": get_settings().high_priority_score})
 
 
 @router.post("/morning-brief/mark-reviewed", dependencies=[Depends(require_csrf)])
@@ -140,6 +162,10 @@ def build(request: Request, db: Session = Depends(get_db)): return article_list(
 def search(request: Request, db: Session = Depends(get_db)): return article_list(request, db)
 @router.get("/learn", response_class=HTMLResponse, name="bbt_learn")
 def learn(request: Request, db: Session = Depends(get_db)): return article_list(request, db, "learn")
+@router.get("/edu", response_class=HTMLResponse, name="bbt_edu")
+def edu(request: Request, db: Session = Depends(get_db)): return article_list(request, db, signal="edu")
+@router.get("/tech", response_class=HTMLResponse, name="bbt_tech")
+def tech(request: Request, db: Session = Depends(get_db)): return article_list(request, db, signal="tech")
 @router.get("/saved", response_class=HTMLResponse, name="saved")
 def saved(request: Request, db: Session = Depends(get_db)): return article_list(request, db, saved=True)
 @router.get("/rejected", response_class=HTMLResponse, name="rejected")
@@ -148,6 +174,8 @@ def rejected(request: Request, db: Session = Depends(get_db)): return article_li
 def product_ideas(request: Request, db: Session = Depends(get_db)): return article_list(request, db, feedback_type="potential_product")
 @router.get("/course-ideas", response_class=HTMLResponse, name="course_ideas")
 def course_ideas(request: Request, db: Session = Depends(get_db)): return article_list(request, db, feedback_type="potential_course")
+@router.get("/blog-ideas", response_class=HTMLResponse, name="blog_ideas")
+def blog_ideas(request: Request, db: Session = Depends(get_db)): return article_list(request, db, feedback_type="potential_blog")
 
 
 @router.get("/high-priority", response_class=HTMLResponse, name="high_priority")

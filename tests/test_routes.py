@@ -27,7 +27,7 @@ def test_newly_seeded_sources_are_due(client):
 
 
 def test_filter_sort_controls_on_article_pages(client):
-    for path in ("/search", "/build", "/learn", "/high-priority", "/saved", "/rejected"):
+    for path in ("/search", "/build", "/learn", "/edu", "/tech", "/blog-ideas", "/high-priority", "/saved", "/rejected"):
         response = client.get(path)
         assert response.status_code == 200
         assert 'data-filter-toggle' in response.text
@@ -71,3 +71,27 @@ def test_article_pagination_options(client):
     assert "per_page=5" in first.text
     all_results = client.get("/build?per_page=all")
     assert all_results.text.count('class="card card-') == 12
+
+
+def test_edu_and_tech_pages_and_brief(client):
+    with SessionLocal() as db:
+        source = db.query(Source).first()
+        for signal, title in (("edu", "Will AI take entry-level jobs?"), ("tech", "OpenAI launches a new agent")):
+            url = f"https://example.com/{signal}"
+            db.add(Article(source_id=source.id, original_url=url, canonical_url=url, url_hash=url_hash(url), title=title, normalized_title=normalize_title(title), status="visible", audience="none", signals_json=f'["{signal}"]', relevance_score=70, summary="Signal.", why_bbt_cares="Blog inspiration."))
+        db.commit()
+    edu, tech = client.get("/edu"), client.get("/tech")
+    assert "Will AI take entry-level jobs?" in edu.text and "OpenAI launches" not in edu.text
+    assert "OpenAI launches a new agent" in tech.text and 'class="badge tech"' in tech.text
+    brief = client.get("/")
+    assert "BBT EDU" in brief.text and "BBT TECH" in brief.text and "Will AI take entry-level jobs?" in brief.text
+
+
+def test_blog_idea_feedback_saves_article(client):
+    with SessionLocal() as db:
+        source = db.query(Source).first()
+        url = "https://example.com/blog-idea"
+        article = Article(source_id=source.id, original_url=url, canonical_url=url, url_hash=url_hash(url), title="AI and graduate jobs", normalized_title=normalize_title("AI and graduate jobs"), status="visible", audience="none", signals_json='["edu"]', relevance_score=70)
+        db.add(article); db.commit(); article_id = article.id
+    client.post(f"/articles/{article_id}/feedback", data={"csrf_token": csrf_token(), "feedback_type": "potential_blog"})
+    assert "AI and graduate jobs" in client.get("/blog-ideas").text

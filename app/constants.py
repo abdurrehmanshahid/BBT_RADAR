@@ -66,7 +66,16 @@ EDU_CATEGORIES = {
     "training-market-pakistan": [
         "navttc", "pseb", "psda", "digiskills", "lums", "nust", "fast nuces", "pny trainings",
         "al-nafi", "saylani", "it training", "training institute", "skills programme",
-        "skills program", "tevta", "hec",
+        "skills program", "tevta", "hec", "moitt", "ministry of it", "ministry of information technology",
+        "ignite", "national incubation center", "national incubation centre", "pitb", "kpitb", "pita",
+        "e-rozgar", "piaic", "bano qabil", "skills development", "tech skills", "it skills",
+        "skill development", "certified", "scholarships", "internship", "internships",
+    ],
+    "global-skilling": [
+        "microcredential", "microcredentials", "certification", "certifications", "aws training",
+        "aws skill builder", "grow with google", "google career certificates", "skilling",
+        "harvardx", "mitx", "cs50", "open learning", "free ai training", "free training",
+        "ai academy", "workforce training",
     ],
 }
 
@@ -117,6 +126,11 @@ NEGATIVE_PHRASES = {
         "headphones review", "earbuds review", "smartwatch review", "television review",
         "best phones", "best smartphones", "phones under", "phone under", "mobile phones under",
         "price and specs", "specs and price", "launch date in pakistan",
+        "learning deals", "course deals", "black friday",
+    ],
+    "Gambling or spam content": [
+        "casino", "casinos", "sportsbook", "free spins", "online slots", "punters", "kasino",
+        "kasinu", "apuestas",
     ],
     "Affiliate or deal content": [
         "laptop deal", "coupon", "discount code", "affiliate link", "buy now", "buying guide",

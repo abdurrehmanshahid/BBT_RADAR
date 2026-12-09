@@ -66,3 +66,17 @@ def test_close_stale_runs_marks_interrupted():
     assert pipeline.close_stale_runs() == 1
     with SessionLocal() as db:
         assert db.scalar(select(IngestionRun.status)) == "interrupted"
+
+
+def test_backfill_month_windows_and_google_news_urls():
+    from datetime import date
+
+    from app.services.backfill import google_news_month_url, month_windows, paged_url
+
+    windows = month_windows(date(2026, 1, 1), date(2026, 3, 15))
+    assert windows == [(date(2026, 1, 1), date(2026, 2, 1)), (date(2026, 2, 1), date(2026, 3, 1)),
+                       (date(2026, 3, 1), date(2026, 4, 1))]
+    url = "https://news.google.com/rss/search?q=NAVTTC+when:60d&hl=en-PK&gl=PK&ceid=PK:en"
+    assert google_news_month_url(url, *windows[0]) == (
+        "https://news.google.com/rss/search?q=NAVTTC+after:2026-01-01+before:2026-02-01&hl=en-PK&gl=PK&ceid=PK:en")
+    assert paged_url("https://x.org/feed/", 2) == "https://x.org/feed/?paged=2"

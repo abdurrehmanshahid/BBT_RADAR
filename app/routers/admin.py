@@ -9,7 +9,7 @@ from app.dependencies import require_csrf
 from app.models import Source
 from app.routers.dashboard import templates
 from app.services.feed_discovery import discover_feed, preview_feed
-from app.services.ingestion_pipeline import run_ingestion
+from app.services.ingestion_pipeline import start_background_ingestion
 from app.services.url_normalizer import validate_public_url
 
 router = APIRouter(prefix="/admin")
@@ -90,9 +90,9 @@ def test_source(source_id: int, db: Session = Depends(get_db)):
 
 @router.post("/sources/{source_id}/run", dependencies=[Depends(require_csrf)])
 async def run_source(source_id: int):
-    await run_ingestion(source_id); return RedirectResponse("/admin/sources", 303)
+    start_background_ingestion(source_id=source_id); return RedirectResponse("/admin/sources", 303)
 
 
 @router.post("/run-ingestion", dependencies=[Depends(require_csrf)])
 async def run_all():
-    await run_ingestion(); return RedirectResponse("/admin/sources", 303)
+    start_background_ingestion(); return RedirectResponse("/admin/sources", 303)

@@ -1,7 +1,9 @@
 import argparse
+import asyncio
 import logging
 import os
 import re
+from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 
 from app.config import ROOT, get_settings
@@ -71,6 +73,26 @@ class TensorFlowLocalSummarizer:
 @lru_cache
 def get_local_summarizer() -> TensorFlowLocalSummarizer:
     return TensorFlowLocalSummarizer()
+
+
+_worker: ProcessPoolExecutor | None = None
+
+
+async def generate_local_summary_async(title: str, text: str) -> str | None:
+    """Summarise in a separate worker process. The model's generation loop is
+    Python-heavy; running it inside the web server (even on a thread) competes
+    with page rendering and makes pages slow while ingestion runs."""
+    global _worker
+    if not get_settings().local_summarizer_enabled or not text.strip():
+        return None
+    if _worker is None:
+        _worker = ProcessPoolExecutor(max_workers=1)
+    try:
+        return await asyncio.get_running_loop().run_in_executor(_worker, generate_local_summary, title, text)
+    except Exception:
+        logger.exception("Summarizer worker failed; using extractive fallback")
+        _worker = None  # a broken pool is replaced on the next call
+        return None
 
 
 def generate_local_summary(title: str, text: str) -> str | None:

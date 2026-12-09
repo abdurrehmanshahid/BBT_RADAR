@@ -13,15 +13,26 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.models import Article, IngestionRun, Source, utcnow
-from app.services.article_fetcher import fetch_article
+from app.services.article_fetcher import _wait_for_domain, fetch_article
 from app.services.classifier import classify
 from app.services.deduplicator import content_hash, find_duplicate, normalize_title
-from app.services.local_summarizer import generate_local_summary
+from app.services.local_summarizer import generate_local_summary_async
 from app.services.summarizer import clean_text, summarize
 from app.services.url_normalizer import normalize_url, url_hash, validate_public_url
 
 logger = logging.getLogger(__name__)
 _run_lock = threading.Lock()
+_background_tasks: set[asyncio.Task] = set()
+
+
+def start_background_ingestion(**kwargs) -> bool:
+    """Start ingestion without making the caller (a page request) wait for it."""
+    if _run_lock.locked():
+        return False
+    task = asyncio.create_task(run_ingestion(**kwargs))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return True
 
 
 def close_stale_runs() -> int:
@@ -54,21 +65,30 @@ def _entry_datetime(entry: dict) -> datetime | None:
     return datetime.fromtimestamp(calendar.timegm(parsed), UTC) if parsed else None
 
 
-async def ingest_source(db: Session, source: Source) -> dict[str, int]:
+async def ingest_source(
+    db: Session, source: Source, *, feed_url: str | None = None, limit: int | None = None,
+    since: datetime | None = None,
+) -> dict[str, int]:
+    """Ingest one source's feed. ``feed_url`` overrides the stored feed for a one-off
+    backfill fetch (older page / date-sliced query); such fetches never touch the
+    source's cache validators or crawl timestamps."""
     settings = get_settings()
     counts = {"seen": 0, "created": 0, "visible": 0, "rejected": 0, "duplicates": 0}
-    if not source.feed_url:
+    one_off = feed_url is not None
+    if not (feed_url or source.feed_url):
         raise ValueError("Source has no validated feed URL")
-    feed_url = validate_public_url(source.feed_url, settings.allow_private_source_hosts)
+    feed_url = validate_public_url(feed_url or source.feed_url, settings.allow_private_source_hosts)
     headers = {"User-Agent": settings.user_agent}
-    if source.etag:
+    if source.etag and not one_off:
         headers["If-None-Match"] = source.etag
-    if source.last_modified:
+    if source.last_modified and not one_off:
         headers["If-Modified-Since"] = source.last_modified
+    await _wait_for_domain(feed_url)  # e.g. many Google News queries in a row get 429s
     async with httpx.AsyncClient(timeout=settings.request_timeout_seconds, follow_redirects=True) as client:
         response = await client.get(feed_url, headers=headers)
     if response.status_code == 304:
-        source.last_crawled_at = utcnow()
+        if not one_off:
+            source.last_crawled_at = utcnow()
         return counts
     response.raise_for_status()
     if len(response.content) > settings.max_article_bytes:
@@ -78,9 +98,16 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
         raise ValueError(f"Invalid feed: {parsed.bozo_exception}")
     full_body_budget = settings.max_full_body_articles_per_source_per_run
     deferred = False
-    for entry in parsed.entries[: settings.max_articles_per_source_per_run]:
+    counts["entries"] = len(parsed.entries)
+    counts["oldest"] = None
+    for entry in parsed.entries[: limit or settings.max_articles_per_source_per_run]:
         title, original = clean_text(entry.get("title", "")), entry.get("link", "")
         if not title or not original:
+            continue
+        publication = _entry_datetime(entry)
+        if publication and (counts["oldest"] is None or publication < counts["oldest"]):
+            counts["oldest"] = publication
+        if since and publication and publication < since:
             continue
         counts["seen"] += 1
         try:
@@ -117,13 +144,12 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
                 logger.info("Article fetch skipped for %s: %s", canonical, exc)
         body_digest = content_hash(body)
         duplicate = find_duplicate(db, digest, body_digest, title)
-        publication = _entry_datetime(entry)
         result = classify(title, feed_summary, body, source.scope, source.trust_score, publication)
         if duplicate:
             result.status, result.audience, result.rejection_reason = "rejected", "none", "Duplicate article"
             result.signals = []
             counts["duplicates"] += 1
-        summary = (await asyncio.to_thread(generate_local_summary, title, body)) or summarize(title, body, feed_summary)
+        summary = (await generate_local_summary_async(title, body)) or summarize(title, body, feed_summary)
         article = Article(
             source_id=source.id, original_url=original, canonical_url=canonical, url_hash=digest,
             title=title, normalized_title=normalize_title(title), author=entry.get("author"),
@@ -143,6 +169,8 @@ async def ingest_source(db: Session, source: Source) -> dict[str, int]:
         db.add(article)
         counts["created"] += 1
         counts["visible" if result.status == "visible" else "rejected"] += 1
+    if one_off:
+        return counts
     # Only remember the feed's cache validators once the whole feed was handled;
     # otherwise a 304 next run would hide the deferred backlog.
     source.etag = None if deferred else response.headers.get("etag")

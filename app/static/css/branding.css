@@ -1,0 +1,32 @@
+.brand-logo {
+  gap: 12px;
+}
+
+.brand-logo img {
+  display: block;
+  height: 42px;
+  object-fit: contain;
+  width: 77px;
+}
+
+.brand-logo > span {
+  font-size: 18px;
+  line-height: 1.05;
+}
+
+.footer-logo {
+  height: 30px;
+  object-fit: contain;
+  width: 55px;
+}
+
+@media (max-width: 650px) {
+  .brand-logo img {
+    height: 36px;
+    width: 66px;
+  }
+
+  .brand-logo > span {
+    font-size: 16px;
+  }
+}

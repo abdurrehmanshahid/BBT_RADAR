@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Morning Brief · BBT Radar{% endblock %}
+{% block content %}
+<section class="hero morning-hero">
+  <div class="hero-copy"><p class="eyebrow">YOUR DAILY TECHNOLOGY RADAR</p><h1>Good morning.<br><span>Here’s what matters.</span></h1><p class="hero-intro">A calm briefing of signals Big Binary Tech can build, sell, teach, or act upon.</p></div>
+  <div class="brief-panel"><div class="brief-date">{{ today_label }}</div><div class="brief-number">{{ new_count }}</div><div class="brief-caption">new relevant signals</div><div class="brief-meta">Since {{ last_visit.strftime('%d %b, %H:%M') if last_visit else 'your first visit' }}</div><form method="post" action="/morning-brief/mark-reviewed"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="review-button">Mark morning reviewed ✓</button></form></div>
+</section>
+<section class="pulse-strip"><div><span class="pulse-value">{{ critical|length }}</span><span>critical</span></div><div><span class="pulse-value build-color">{{ build|length }}</span><span>build ideas</span></div><div><span class="pulse-value learn-color">{{ learn|length }}</span><span>learn today</span></div><div><span class="pulse-value {% if source_errors %}danger{% endif %}">{{ source_errors }}</span><span>source issues</span></div></section>
+{% macro section(title, subtitle, items, empty, kind) %}
+<section class="signal-section"><div class="section-heading"><div><p class="section-kicker">{{ kind }}</p><h2>{{ title }}</h2><p>{{ subtitle }}</p></div><span class="section-count">{{ items|length }}</span></div>{% if items %}<div class="grid">{% for article in items %}{% include "partials/article_card.html" %}{% endfor %}</div>{% else %}<div class="empty"><span>All quiet</span><p>{{ empty }}</p></div>{% endif %}</section>
+{% endmacro %}
+{{ section('Critical signals', 'The strongest changes and opportunities worth attention first.', critical, 'No new critical signals. That is a good kind of quiet.', 'START HERE') }}
+{{ section('Build opportunities', 'Products, services, workflows and proof-of-concepts BBT could shape.', build, 'No new Build opportunities meet the threshold.', 'BBT BUILD') }}
+{{ section('Learn today', 'Practical guides and skills worth turning into labs or course material.', learn, 'No practical learning item is ready today.', 'BBT LEARN') }}
+{{ section('Worth watching', 'Relevant movement that may become actionable with more evidence.', watch, 'Nothing is currently in the watch band.', 'HORIZON') }}
+{% if evergreen %}<div class="evergreen-label">NOT NEW · STILL USEFUL</div>{{ section('Still worth your attention', 'Strong saved and evergreen signals for a quieter day.', evergreen, '', 'EVERGREEN') }}{% endif %}
+{% if saved %}{{ section('Saved for later', 'Your personal shortlist.', saved, '', 'LIBRARY') }}{% endif %}
+<section class="health-card"><div><span class="health-dot {% if source_errors %}warning{% endif %}"></span><strong>Radar health</strong><p>{{ source_errors }} source{{ '' if source_errors == 1 else 's' }} currently report an issue.</p></div><a href="/admin/sources">View source diagnostics →</a></section>
+{% endblock %}

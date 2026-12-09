@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "BBT Radar New Tab",
+  "version": "0.1.0",
+  "description": "Open the local BBT Radar dashboard in each new Chrome tab.",
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "chrome_url_overrides": {"newtab": "newtab.html"}
+}

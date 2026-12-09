@@ -1,0 +1,10 @@
+<article class="card card-{{ article.audience }}">
+  <div class="card-top"><span class="source-avatar">{{ article.source.name[:1] }}</span><span class="source-name">{{ article.source.name }}</span><span class="score" title="Relevance score">{{ article.relevance_score }}</span></div>
+  <div class="signal-row"><span class="badge {{ article.audience }}">{{ article.audience|upper }}</span><span>{{ article.primary_category.replace('-', ' ')|title if article.primary_category else 'Signal' }}</span>{% if article.relevance_score >= high_priority|default(80) %}<span class="badge priority">PRIORITY</span>{% endif %}</div>
+  <h3><a href="/articles/{{ article.id }}">{{ article.title }}</a></h3>
+  <p class="card-summary">{{ truncate_words(article.summary, 31) }}</p>
+  <div class="article-tags">{% for label,query in article_hashtags(article) %}<a href="/search?q={{ query|urlencode }}">{{ label }}</a>{% endfor %}</div>
+  <p class="why compact"><strong>BBT signal</strong> {{ truncate_words(article.why_bbt_cares, 21) }}</p>
+  <div class="card-footer"><span class="meta">{{ article.published_at.strftime('%d %b') if article.published_at else 'Evergreen' }}</span><div class="actions"><a class="text-link" href="/articles/{{ article.id }}">Review</a><a class="open-link" href="{{ article.canonical_url }}" target="_blank" rel="noopener noreferrer">Open ↗</a></div></div>
+</article>
+
